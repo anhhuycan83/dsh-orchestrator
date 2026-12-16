@@ -111,6 +111,26 @@ Every field lives on the preset row (`orchestrator-tools`) and can be edited in 
 
 The two role presets are marked "internal" in their names; selecting one for a conversation by hand gives you a working agent without the orchestration tool.
 
+## Troubleshooting
+
+The preset registry reports a composition failure as `broken` in the roster instead of throwing, so an install check reads it back rather than watching for a crash. Set `DSH_ORCHESTRATOR_DIAG` to a file path before booting DSH and the plugin writes one JSON snapshot after its presets register:
+
+```powershell
+$env:DSH_ORCHESTRATOR_DIAG = "D:\tmp\orchestrator-diag.json"
+dsh --profile web --port 3099 --no-open   # a spare instance; nothing is written when the variable is unset
+```
+
+A healthy snapshot has three entries under `presets` with no `broken` field, `"tools": ["orchestrator_run"]`, and every enabled row of each composition carrying `"fiberState": 2`.
+
+Common failures:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `orchestrator` missing from the preset picker | the package is installed but not in the profile's `dsh.profile.bundles` | add `"dsh-orchestrator"` to the bundle list and restart |
+| `broken: … invalid config` naming a `@deepseek-ai/*` row | a mounted stock plugin requires an explicit field | add that field to the row config in `lib/preset.js` |
+| `orchestrator_run` returns `provider "…" is not registered` | the Codex or CommandCode provider plugin is not installed or not signed in | install `dsh-codex-workbench` / `dsh-commandcode` and sign in, or change the provider in the row config |
+| a run fails with `the planner returned no structured plan` | the Codex model ended before satisfying the schema | use a stronger Codex model, or retry; the run leaves `plan.json` and the planner text in the error |
+
 ## Design notes
 
 - **Role = composition, not instruction.** Each role runs as a child agent on its own preset, so the executor cannot call `orchestrator_run` — the row is not mounted there.
