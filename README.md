@@ -1,0 +1,123 @@
+# dsh-orchestrator
+
+Planner–Executor orchestration for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness):
+
+- **Planner / Reviewer — Codex** (`openai-codex`): reads the repository, writes a structured JSON plan, then scores the finished work on five weighted axes.
+- **Executor — CommandCode** (`commandcode`): implements the plan in the workspace, with shell, filesystem, search, and job tools.
+- **Loop — deterministic, in plugin code**: `plan → execute → review → feedback → execute again`, until the weighted score clears the threshold or the round budget is spent.
+
+Codex never edits the workspace. CommandCode never grades itself. The plugin — not a model — computes the total, applies the gate, and decides when to stop.
+
+## Install
+
+```powershell
+# in the DSH profile that should carry the plugin
+cd "$env:USERPROFILE\.dsh\profiles\web"
+pnpm add github:anhhuycan83/dsh-orchestrator
+```
+
+Then add it to the profile's bundle list in `~/.dsh/profiles/web/package.json`:
+
+```json
+"dsh": { "profile": { "bundles": [ "...", "dsh-orchestrator" ] } }
+```
+
+Restart DSH Web. On a machine managed by `fix-dsh-agy.py`, run that tool after any `pnpm install` before restarting.
+
+Both provider plugins must be installed and signed in:
+
+| Role | Provider plugin | Model source |
+|---|---|---|
+| Planner / Reviewer | `dsh-codex-workbench` (`openai-codex`) | Codex OAuth sign-in in Settings → Models |
+| Executor | `dsh-commandcode` (`commandcode`) | `COMMANDCODE_API_KEY` |
+
+## Use
+
+Pick the **Orchestrator** preset for a new session, then ask for implementation work. The agent hands the task to `orchestrator_run` instead of editing files itself; the tool returns a verdict, the five scores, and a report path.
+
+```
+orchestrator_run(task="Add a --json flag to bin/report.js and a test for it")
+```
+
+Optional per-call overrides: `max_rounds`, `min_score`, `test_command`.
+
+Artifacts land in `<workspace>/.dsh/orchestrator/runs/<run-id>/`:
+
+| File | Content |
+|---|---|
+| `plan.json` | the structured plan Codex handed to CommandCode |
+| `round-N-executor.md` | that round's executor report (summary, changed files, checks actually run) |
+| `round-N-review.json` | that round's five-axis review |
+| `round-N-evidence.diff` | the diff the reviewer judged |
+| `report.md` | the human-readable run report |
+
+## Contracts
+
+The planner returns (validated by the subagent `outputSchema`, never parsed by hand):
+
+```json
+{
+  "goal": "one verifiable sentence",
+  "steps": [{ "id": 1, "title": "...", "files": ["src/a.ts"], "action": "...", "acceptance": "..." }],
+  "expected": [{ "check": "...", "how": "command or inspection" }],
+  "constraints": ["..."]
+}
+```
+
+The reviewer returns five scores plus findings:
+
+```json
+{
+  "scores": { "correctness": 85, "codeQuality": 80, "security": 90, "performance": 75, "maintainability": 82 },
+  "criticalIssues": [{ "dimension": "security", "summary": "...", "evidence": "src/a.ts:42" }],
+  "feedback": ["..."],
+  "nextActions": ["..."]
+}
+```
+
+`total` and `pass` are **not** in that schema: the plugin computes
+`total = Σ weight × score` and fails the round when any of these holds:
+
+- `total < minScore` (default 70),
+- any dimension `< dimensionFloor` (default 40),
+- `criticalIssues` is non-empty,
+- a read-only role modified the workspace (when `strictReadOnly` is on).
+
+## Configuration
+
+Every field lives on the preset row (`orchestrator-tools`) and can be edited in the Web preset editor or in the profile patch:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `plannerProvider` / `plannerModel` | `openai-codex` / auto | Planner and reviewer route; an empty model resolves from the provider catalog |
+| `executorProvider` / `executorModel` | `commandcode` / auto | Executor route |
+| `minScore` | `70` | Acceptance threshold |
+| `maxRounds` | `4` | Round budget (1–12) |
+| `dimensionFloor` | `40` | Hard per-dimension failure line |
+| `weightCorrectness` … | `.25/.20/.20/.15/.20` | Rubric weights; renormalized if they do not sum to 1 |
+| `runTests` / `testCommand` / `testTimeoutMs` | `true` / empty / `180000` | Verification command run each round and handed to the reviewer |
+| `collectDiff` / `maxDiffChars` | `true` / `40000` | Diff evidence, truncated head-and-tail with an explicit marker |
+| `strictReadOnly` | `true` | A read-only role that mutates the workspace fails the round |
+| `stopOnScoreRegression` / `regressionSlack` | `true` / `5` | Stop when a round scores below the previous one by more than the slack |
+| `artifactsDir` | `.dsh/orchestrator/runs` | Where reports are written |
+
+## Presets this package declares
+
+| Preset id | Purpose |
+|---|---|
+| `orchestrator` | the public one: full working agent plus `orchestrator_run` |
+| `orchestrator-executor` | role composition for CommandCode: shell, filesystem, search, jobs, compaction |
+| `orchestrator-readonly` | role composition for planning and review: no orchestration tool, so a child cannot start another loop |
+
+The two role presets are marked "internal" in their names; selecting one for a conversation by hand gives you a working agent without the orchestration tool.
+
+## Design notes
+
+- **Role = composition, not instruction.** Each role runs as a child agent on its own preset, so the executor cannot call `orchestrator_run` — the row is not mounted there.
+- **Evidence over claims.** The reviewer gets the repository diff, the changed-file list, and real test output, and it has read tools to verify the executor's report.
+- **Honest failure.** When the budget runs out, the tool returns `status: "failed"` with the gate reasons; it never reports success it did not measure.
+- **Cancellation.** `exec.signal` reaches every child; cancelling the tool call stops the running role.
+
+## License
+
+MIT

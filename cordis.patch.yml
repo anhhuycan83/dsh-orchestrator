@@ -1,0 +1,9 @@
+# dsh-orchestrator bundle patch.
+#
+# One host row: it registers the three agent presets (public "Orchestrator",
+# plus the executor and read-only role compositions its tool spawns children
+# into). Everything else lives in the tool row the preset itself mounts, so
+# this patch stays a single insert.
+- insert:
+    - id: dsh-orchestrator
+      name: 'dsh-orchestrator'
