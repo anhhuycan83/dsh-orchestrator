@@ -1,5 +1,7 @@
 ﻿node_modules/
 *.log
 .diag.json
+.probe-out.json
+.probe-overlay.yml
 .runs/
 

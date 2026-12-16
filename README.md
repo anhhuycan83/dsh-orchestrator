@@ -111,6 +111,23 @@ Every field lives on the preset row (`orchestrator-tools`) and can be edited in 
 
 The two role presets are marked "internal" in their names; selecting one for a conversation by hand gives you a working agent without the orchestration tool.
 
+## Verified in practice
+
+A scripted run (`scripts/live-probe.mjs`, a verification-only host row that is not part of the package) booted a spare DSH instance, bound one Agent to the `orchestrator` preset, and sent it a task against a scratch git repository whose test suite failed on purpose:
+
+| | |
+|---|---|
+| Task | fix `add()` and `slugify()` so both checks pass, without touching the test file |
+| Planner / Reviewer | `openai-codex/gpt-6.2-sol` |
+| Executor | `commandcode/gpt-5.6-luna` |
+| Rounds | 1 |
+| Scores | correctness 100 · code quality 100 · security 100 · performance 100 · maintainability 100 |
+| Critical issues | 0 |
+| Verdict | **PASSED** |
+| Workspace after | `node --test` exits 0 with 2 passing tests; the only modified path is `math.js` |
+
+The run wrote `plan.json`, `round-1-executor.md`, `round-1-review.json`, `round-1-evidence.diff`, and `report.md` into the scratch repository's `.dsh/orchestrator/runs/<run-id>/`.
+
 ## Troubleshooting
 
 The preset registry reports a composition failure as `broken` in the roster instead of throwing, so an install check reads it back rather than watching for a crash. Set `DSH_ORCHESTRATOR_DIAG` to a file path before booting DSH and the plugin writes one JSON snapshot after its presets register:

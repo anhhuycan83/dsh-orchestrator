@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { DEFAULT_WEIGHTS, DIMENSIONS, PRESETS, normalizeConfig } from '../lib/config.js'
 import { clampScore, decide, feedbackLines, normalizeScores, weightedTotal } from '../lib/scoring.js'
-import { cutMiddle, mutationDetected } from '../lib/evidence.js'
+import { cutMiddle, isIgnoredStatus, mutationDetected, mutationDifference } from '../lib/evidence.js'
 import { pickModel } from '../lib/loop.js'
 
 test('default weights are the five-axis model from the reference implementation', () => {
@@ -91,10 +91,31 @@ test('mutationDetected notices added, removed, and replaced status lines', () =>
   assert.equal(mutationDetected({ repo: false }, [' M b.ts']), false)
 })
 
-test('pickModel prefers provider-appropriate models', () => {
-  assert.equal(pickModel(['gpt-5.6-sol', 'gpt-5.6-codex'], 'openai-codex'), 'gpt-5.6-codex')
-  assert.equal(pickModel(['glm-5', 'claude-sonnet-5', 'claude-opus-5'], 'commandcode'), 'claude-opus-5')
+test('mutationDifference names the lines a role introduced', () => {
+  const baseline = { repo: true, porcelain: [' M a.ts'] }
+  assert.deepEqual(mutationDifference(baseline, [' M a.ts', '?? new.ts']), ['?? new.ts'])
+  const removals = mutationDifference(baseline, [])
+  assert.equal(removals.length, 1)
+  assert.ok(removals[0].startsWith('removed:'))
+})
+
+test('the run own artifacts never count as a role mutating the tree', () => {
+  assert.equal(isIgnoredStatus('?? .dsh/orchestrator/runs/20261216-083346-ab25/plan.json', ['.dsh/orchestrator/runs']), true)
+  // git collapses an untracked tree to its topmost directory
+  assert.equal(isIgnoredStatus('?? .dsh/', ['.dsh/orchestrator/runs']), true)
+  assert.equal(isIgnoredStatus('?? .dsh/', ['.dsh']), true)
+  assert.equal(isIgnoredStatus(' M math.js', ['.dsh']), false)
+  assert.equal(isIgnoredStatus('?? src/new-file.ts', ['.dsh/orchestrator/runs']), false)
+  assert.equal(isIgnoredStatus('R  old.ts -> .dsh/orchestrator/runs/x.json', ['.dsh/orchestrator/runs']), true)
+})
+
+test('pickModel prefers provider-appropriate models, newest version first', () => {
+  const codexCatalog = ['gpt-5.6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol']
+  assert.equal(pickModel(codexCatalog, 'openai-codex'), 'gpt-6.2-sol')
+  const commandCatalog = ['gpt-5.6-luna', 'Qwen/Qwen3.8-Max', 'Qwen/Qwen4-Max', 'moonshotai/Kimi-K2.7-Code']
+  assert.equal(pickModel(commandCatalog, 'commandcode'), 'moonshotai/Kimi-K2.7-Code')
   assert.equal(pickModel(['only-model'], 'commandcode'), 'only-model')
+  assert.equal(pickModel(['glm-5', 'claude-opus-5-5', 'claude-sonnet-4-6'], 'unknown-provider'), 'claude-opus-5-5')
 })
 
 test('preset ids are the ones the loop spawns', () => {

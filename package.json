@@ -1,6 +1,6 @@
 {
   "name": "dsh-orchestrator",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Planner-Executor orchestrator for DeepSeek Harness: Codex plans and reviews, CommandCode executes, with a weighted five-axis review loop.",
   "license": "MIT",
   "type": "module",
